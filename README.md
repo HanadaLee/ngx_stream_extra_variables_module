@@ -2,7 +2,7 @@
 
 A collection of extra variables for NGINX stream module. Used to meet logging or other needs.
 
-Variables marked with * require additional core support. The bundled patch provides upstream timing and TLS variables; upstream status requires separate core support.
+Variables marked with * require additional core support. The bundled patch provides upstream timing, local endpoints, and TLS variables; upstream status requires separate core support.
 
 ## Embedded Variables
 
@@ -32,6 +32,12 @@ Local time in the RFC 1123 format. The time format is consistent with the HTTP `
 
 ### \$upstream_last_addr
 Keeps the IP address and port, or the path to the UNIX-domain socket of the latest upstream server.
+
+### \$upstream_local_addr *
+Local IP address and port used for each upstream connection attempt, in the same order as `$upstream_addr`. IPv6 addresses are enclosed in brackets. Commas separate attempts. A missing IP endpoint is shown as `-` in a list.
+
+### \$upstream_last_local_addr *
+Local IP address and port of the latest upstream attempt. Empty if no IP endpoint was assigned or the upstream uses a UNIX-domain socket.
 
 ### \$upstream_tries
 Number of upstream connection attempts.
@@ -123,7 +129,7 @@ This Nginx module is licensed under [BSD 2-Clause License](LICENSE).
 
 Build with `--with-stream` and `--add-module`. Dynamic modules and a dynamic Stream subsystem are not supported.
 
-For upstream timing and TLS variables, apply the bundled patches to nginx 1.31.8 before building:
+For upstream timing, local endpoints, and TLS variables, apply the bundled patches to nginx 1.31.8 before building:
 
 ```sh
 bash /path/to/ngx_stream_extra_variables_module/util/apply-nginx-patches.sh /path/to/nginx

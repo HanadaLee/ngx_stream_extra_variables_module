@@ -13,16 +13,17 @@
 +#endif
 
 
-@@ -101,4 +109,8 @@
+@@ -101,4 +109,9 @@
      off_t                              bytes_received;
 
 +#if (NGX_STREAM_EXTRA_VARIABLES)
++    ngx_str_t                          local_addr;
 +    ngx_msec_t                         start_msec;
 +#endif
 +
      ngx_str_t                         *peer;
 
-@@ -153,4 +165,9 @@
+@@ -153,4 +166,9 @@
      unsigned                           proxy_protocol:2;
      unsigned                           half_closed:1;
 +
@@ -32,7 +33,7 @@
 +#endif
  } ngx_stream_upstream_t;
 
-@@ -164,4 +181,12 @@
+@@ -164,4 +182,12 @@
 
 
 +#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
@@ -57,7 +58,16 @@
 +
  static ngx_stream_module_t  ngx_stream_proxy_module_ctx = {
      NULL,                                  /* preconfiguration */
-@@ -785,9 +790,18 @@
+@@ -756,4 +761,8 @@
+ {
+     ngx_int_t                     rc;
++#if (NGX_STREAM_EXTRA_VARIABLES)
++    ngx_str_t                     local;
++    u_char                        text[NGX_SOCKADDR_STRLEN];
++#endif
+     ngx_connection_t             *c, *pc;
+     ngx_stream_upstream_t        *u;
+@@ -785,9 +794,18 @@
      u->start_time = ngx_current_msec;
 
 +#if (NGX_STREAM_EXTRA_VARIABLES)
@@ -76,7 +86,30 @@
      rc = ngx_event_connect_peer(&u->peer);
 
      ngx_log_debug1(NGX_LOG_DEBUG_STREAM, c->log, 0, "proxy connect: %i", rc);
-@@ -1379,4 +1393,8 @@
+@@ -839,6 +857,22 @@
+     pc->read->log = c->log;
+     pc->write->log = c->log;
+
++#if (NGX_STREAM_EXTRA_VARIABLES)
++    local.len = NGX_SOCKADDR_STRLEN;
++    local.data = text;
++
++    if (u->peer.sockaddr && u->peer.sockaddr->sa_family != AF_UNIX
++        && ngx_connection_local_sockaddr(pc, &local, 1) == NGX_OK
++        && ngx_inet_get_port(pc->local_sockaddr) != 0
++        && !ngx_inet_wildcard(pc->local_sockaddr))
++    {
++        u->state->local_addr.data = ngx_pstrdup(s->connection->pool, &local);
++        if (u->state->local_addr.data) {
++            u->state->local_addr.len = local.len;
++        }
++    }
++#endif
++
+     if (rc != NGX_AGAIN) {
+         ngx_stream_proxy_init_upstream(s);
+         return;
+@@ -1379,4 +1413,8 @@
 
              if (rc != X509_V_OK) {
 +#if (NGX_STREAM_EXTRA_VARIABLES)
@@ -85,7 +118,7 @@
 +#endif
                  ngx_log_error(NGX_LOG_ERR, pc->log, 0,
                                "upstream SSL certificate verify error: (%l:%s)",
-@@ -1388,4 +1406,8 @@
+@@ -1388,4 +1426,8 @@
 
              if (ngx_ssl_check_host(pc, &u->ssl_name) != NGX_OK) {
 +#if (NGX_STREAM_EXTRA_VARIABLES)
@@ -94,7 +127,7 @@
 +#endif
                  ngx_log_error(NGX_LOG_ERR, pc->log, 0,
                                "upstream SSL certificate does not match \"%V\"",
-@@ -1393,4 +1415,8 @@
+@@ -1393,4 +1435,8 @@
                  goto failed;
              }
 +
@@ -103,7 +136,7 @@
 +#endif
          }
 
-@@ -1511,4 +1537,8 @@
+@@ -1511,4 +1557,8 @@
          return NGX_ERROR;
      }
 +
@@ -112,7 +145,7 @@
 +#endif
 
  #endif
-@@ -2255,4 +2285,10 @@
+@@ -2255,4 +2305,10 @@
      }
 
 +#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
@@ -123,7 +156,7 @@
 +
      if (u->peer.sockaddr) {
          u->peer.free(&u->peer, u->peer.data, NGX_PEER_FAILED);
-@@ -2329,4 +2365,10 @@
+@@ -2329,4 +2385,10 @@
          }
      }
 +

@@ -74,6 +74,10 @@ static ngx_int_t ngx_stream_extra_variable_time_rfc1123(ngx_stream_session_t *s,
 static ngx_int_t ngx_stream_extra_variable_upstream_addr(
     ngx_stream_session_t *s,
     ngx_stream_variable_value_t *v, uintptr_t data);
+#if (NGX_STREAM_EXTRA_VARIABLES)
+static ngx_int_t ngx_stream_extra_variable_upstream_local_addr(
+    ngx_stream_session_t *s, ngx_stream_variable_value_t *v, uintptr_t data);
+#endif
 static ngx_int_t ngx_stream_extra_variable_upstream_tries(
     ngx_stream_session_t *s, ngx_stream_variable_value_t *v, uintptr_t data);
 #if (NGX_EXT)
@@ -171,6 +175,16 @@ static ngx_stream_variable_t  ngx_stream_extra_variables[] = {
     { ngx_string("upstream_last_addr"), NULL,
       ngx_stream_extra_variable_upstream_addr,
       0, NGX_STREAM_VAR_NOCACHEABLE, 0 },
+
+#if (NGX_STREAM_EXTRA_VARIABLES)
+    { ngx_string("upstream_local_addr"), NULL,
+      ngx_stream_extra_variable_upstream_local_addr,
+      0, NGX_STREAM_VAR_NOCACHEABLE, 0 },
+
+    { ngx_string("upstream_last_local_addr"), NULL,
+      ngx_stream_extra_variable_upstream_local_addr,
+      1, NGX_STREAM_VAR_NOCACHEABLE, 0 },
+#endif
 
     { ngx_string("upstream_tries"), NULL,
       ngx_stream_extra_variable_upstream_tries,
@@ -778,6 +792,75 @@ ngx_stream_extra_variable_upstream_addr(ngx_stream_session_t *s,
 
     return NGX_OK;
 }
+
+
+#if (NGX_STREAM_EXTRA_VARIABLES)
+
+static ngx_int_t
+ngx_stream_extra_variable_upstream_local_addr(ngx_stream_session_t *s,
+    ngx_stream_variable_value_t *v, uintptr_t data)
+{
+    u_char                       *p;
+    size_t                        len;
+    ngx_uint_t                    i, nelts;
+    ngx_stream_upstream_state_t  *state;
+
+    if (s->upstream_states == NULL || s->upstream_states->nelts == 0) {
+        v->not_found = 1;
+        return NGX_OK;
+    }
+
+    state = s->upstream_states->elts;
+    nelts = s->upstream_states->nelts;
+
+    v->valid = 1;
+    v->no_cacheable = 0;
+    v->not_found = 0;
+
+    if (data || nelts == 1) {
+        if (state[nelts - 1].local_addr.len == 0) {
+            v->not_found = 1;
+            return NGX_OK;
+        }
+
+        v->data = state[nelts - 1].local_addr.data;
+        v->len = state[nelts - 1].local_addr.len;
+        return NGX_OK;
+    }
+
+    len = 0;
+
+    for (i = 0; i < nelts; i++) {
+        len += ngx_max(state[i].local_addr.len, 1) + 2;
+    }
+
+    p = ngx_pnalloc(s->connection->pool, len);
+    if (p == NULL) {
+        return NGX_ERROR;
+    }
+
+    v->data = p;
+
+    for (i = 0; i < nelts; i++) {
+        if (state[i].local_addr.len) {
+            p = ngx_cpymem(p, state[i].local_addr.data,
+                           state[i].local_addr.len);
+        } else {
+            *p++ = '-';
+        }
+
+        if (i + 1 < nelts) {
+            *p++ = ',';
+            *p++ = ' ';
+        }
+    }
+
+    v->len = p - v->data;
+
+    return NGX_OK;
+}
+
+#endif
 
 
 static ngx_int_t
