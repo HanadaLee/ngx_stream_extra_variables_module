@@ -1,24 +1,136 @@
 --- a/src/stream/ngx_stream_upstream.h
 +++ b/src/stream/ngx_stream_upstream.h
-@@ -15,2 +15,5 @@
+@@ -14,4 +14,12 @@
+ #include <ngx_stream.h>
  #include <ngx_event_connect.h>
 +
 +
-+#define NGX_STREAM_UPSTREAM_TIMING  1
- 
-@@ -102,2 +105,6 @@
- 
-+#if (NGX_STREAM_UPSTREAM_TIMING)
++#if (NGX_STREAM_EXTRA_VARIABLES)
++#define NGX_STREAM_UPSTREAM_SSL_VERIFY_NONE               0
++#define NGX_STREAM_UPSTREAM_SSL_VERIFY_SUCCESS            1
++#define NGX_STREAM_UPSTREAM_SSL_VERIFY_FAILED             2
++#define NGX_STREAM_UPSTREAM_SSL_VERIFY_HOSTNAME_MISMATCH  3
++#endif
+
+
+@@ -101,4 +109,8 @@
+     off_t                              bytes_received;
+
++#if (NGX_STREAM_EXTRA_VARIABLES)
 +    ngx_msec_t                         start_msec;
 +#endif
 +
      ngx_str_t                         *peer;
+
+@@ -153,4 +165,9 @@
+     unsigned                           proxy_protocol:2;
+     unsigned                           half_closed:1;
++
++#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
++    unsigned                           ssl_server_name_set:1;
++    unsigned                           ssl_verify_result:2;
++#endif
+ } ngx_stream_upstream_t;
+
+@@ -164,4 +181,12 @@
+
+
++#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
++typedef void (*ngx_stream_upstream_ssl_release_pt)(ngx_stream_session_t *s);
++
++extern ngx_stream_upstream_ssl_release_pt  ngx_stream_upstream_ssl_release;
++
++#endif
++
++
+ extern ngx_module_t  ngx_stream_upstream_module;
+
 --- a/src/stream/ngx_stream_proxy_module.c
 +++ b/src/stream/ngx_stream_proxy_module.c
-@@ -801,2 +801,6 @@
- 
-+#if (NGX_STREAM_UPSTREAM_TIMING)
+@@ -409,4 +409,9 @@
+
+
++#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
++ngx_stream_upstream_ssl_release_pt  ngx_stream_upstream_ssl_release;
++#endif
++
++
+ static ngx_stream_module_t  ngx_stream_proxy_module_ctx = {
+     NULL,                                  /* preconfiguration */
+@@ -785,9 +790,18 @@
+     u->start_time = ngx_current_msec;
+
++#if (NGX_STREAM_EXTRA_VARIABLES)
 +    u->state->start_msec = ngx_current_msec;
 +#endif
 +
      u->state->connect_time = (ngx_msec_t) -1;
+     u->state->first_byte_time = (ngx_msec_t) -1;
+     u->state->response_time = (ngx_msec_t) -1;
+
++#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
++    u->ssl_server_name_set = 0;
++    u->ssl_verify_result = NGX_STREAM_UPSTREAM_SSL_VERIFY_NONE;
++#endif
++
+     rc = ngx_event_connect_peer(&u->peer);
+
+     ngx_log_debug1(NGX_LOG_DEBUG_STREAM, c->log, 0, "proxy connect: %i", rc);
+@@ -1379,4 +1393,8 @@
+
+             if (rc != X509_V_OK) {
++#if (NGX_STREAM_EXTRA_VARIABLES)
++                s->upstream->ssl_verify_result =
++                                         NGX_STREAM_UPSTREAM_SSL_VERIFY_FAILED;
++#endif
+                 ngx_log_error(NGX_LOG_ERR, pc->log, 0,
+                               "upstream SSL certificate verify error: (%l:%s)",
+@@ -1388,4 +1406,8 @@
+
+             if (ngx_ssl_check_host(pc, &u->ssl_name) != NGX_OK) {
++#if (NGX_STREAM_EXTRA_VARIABLES)
++                u->ssl_verify_result =
++                              NGX_STREAM_UPSTREAM_SSL_VERIFY_HOSTNAME_MISMATCH;
++#endif
+                 ngx_log_error(NGX_LOG_ERR, pc->log, 0,
+                               "upstream SSL certificate does not match \"%V\"",
+@@ -1393,4 +1415,8 @@
+                 goto failed;
+             }
++
++#if (NGX_STREAM_EXTRA_VARIABLES)
++            u->ssl_verify_result = NGX_STREAM_UPSTREAM_SSL_VERIFY_SUCCESS;
++#endif
+         }
+
+@@ -1511,4 +1537,8 @@
+         return NGX_ERROR;
+     }
++
++#if (NGX_STREAM_EXTRA_VARIABLES)
++    u->ssl_server_name_set = 1;
++#endif
+
+ #endif
+@@ -2255,4 +2285,10 @@
+     }
+
++#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
++    if (ngx_stream_upstream_ssl_release) {
++        ngx_stream_upstream_ssl_release(s);
++    }
++#endif
++
+     if (u->peer.sockaddr) {
+         u->peer.free(&u->peer, u->peer.data, NGX_PEER_FAILED);
+@@ -2329,4 +2365,10 @@
+         }
+     }
++
++#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
++    if (ngx_stream_upstream_ssl_release) {
++        ngx_stream_upstream_ssl_release(s);
++    }
++#endif
+
+     if (u->peer.free && u->peer.sockaddr) {

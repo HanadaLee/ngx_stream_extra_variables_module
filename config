@@ -10,6 +10,12 @@ if [ "$STREAM" = DYNAMIC ]; then
     exit 1
 fi
 
+if [ "$STREAM" = YES ] \
+    && grep -Fqx '#if (NGX_STREAM_EXTRA_VARIABLES)' src/stream/ngx_stream_upstream.h
+then
+    have=NGX_STREAM_EXTRA_VARIABLES . auto/have
+fi
+
 ngx_module_srcs="$ngx_addon_dir/$ngx_addon_name.c"
 
 if test -n "$ngx_module_link"; then

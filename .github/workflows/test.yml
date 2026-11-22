@@ -27,6 +27,10 @@ jobs:
       fail-fast: false
       matrix:
         source: [nginx, nginx-ext]
+        core_patch: [enabled]
+        include:
+          - source: nginx
+            core_patch: disabled
     steps:
       - name: Check out module
         uses: actions/checkout@v6
@@ -62,6 +66,7 @@ jobs:
 
       - name: Build and test
         env:
+          TEST_CORE_PATCH: ${{ matrix.core_patch }}
           TEST_EXPR: disabled
         run: bash util/run-tests.sh
 
@@ -69,7 +74,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: test-logs-${{ matrix.source }}
+          name: test-logs-${{ matrix.source }}-${{ matrix.core_patch }}
           path: |
             .ci/test-output/**/*.log
             .ci/test-output/run.log

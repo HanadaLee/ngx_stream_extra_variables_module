@@ -23,8 +23,34 @@
 #define NGX_STREAM_EXTRA_VARIABLE_UPSTREAM_BYTES_RECEIVED                   30
 #define NGX_STREAM_EXTRA_VARIABLE_UPSTREAM_BYTES_SENT                       31
 
+#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
+
+#define NGX_STREAM_EXTRA_SSL_SERVER_NAME                                    0
+#define NGX_STREAM_EXTRA_SSL_SESSION_REUSED                                 1
+#define NGX_STREAM_EXTRA_SSL_PROTOCOL                                       2
+#define NGX_STREAM_EXTRA_SSL_VERIFY                                         3
+#define NGX_STREAM_EXTRA_SSL_CIPHER                                         4
+#define NGX_STREAM_EXTRA_SSL_NVARIABLES                                     5
+
+
+typedef struct {
+    ngx_uint_t                   attempt;
+    ngx_stream_variable_value_t  values[NGX_STREAM_EXTRA_SSL_NVARIABLES];
+} ngx_stream_extra_variables_ctx_t;
+
+#endif
+
 
 static ngx_int_t ngx_stream_add_extra_variables(ngx_conf_t *cf);
+
+#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
+static ngx_int_t ngx_stream_extra_variables_init(ngx_conf_t *cf);
+static ngx_int_t ngx_stream_extra_variable_upstream_ssl(ngx_stream_session_t *s,
+    ngx_stream_variable_value_t *v, uintptr_t data);
+static ngx_int_t ngx_stream_extra_variable_upstream_ssl_value(
+    ngx_stream_session_t *s, ngx_stream_variable_value_t *v, uintptr_t data);
+static void ngx_stream_extra_variable_ssl_release(ngx_stream_session_t *s);
+#endif
 
 static ngx_int_t ngx_stream_extra_variable_dollar(ngx_stream_session_t *s,
     ngx_stream_variable_value_t *v, uintptr_t data);
@@ -54,7 +80,7 @@ static ngx_int_t ngx_stream_extra_variable_upstream_tries(
 static ngx_int_t ngx_stream_extra_variable_upstream_status(
     ngx_stream_session_t *s, ngx_stream_variable_value_t *v, uintptr_t data);
 #endif
-#if (NGX_STREAM_UPSTREAM_TIMING)
+#if (NGX_STREAM_EXTRA_VARIABLES)
 static ngx_int_t ngx_stream_extra_variable_upstream_multi_msec(
     ngx_stream_session_t *s, ngx_stream_variable_value_t *v, uintptr_t data);
 static ngx_int_t ngx_stream_extra_variable_upstream_single_msec(
@@ -77,34 +103,39 @@ static ngx_int_t ngx_stream_extra_variable_upstream_total_length(
 
 
 static ngx_stream_module_t  ngx_stream_extra_variables_module_ctx = {
-    ngx_stream_add_extra_variables,             /* preconfiguration */
-    NULL,                                       /* postconfiguration */
+    ngx_stream_add_extra_variables,               /* preconfiguration */
+#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
+    ngx_stream_extra_variables_init,              /* postconfiguration */
+#else
+    NULL,                                         /* postconfiguration */
+#endif
 
-    NULL,                                       /* create main conf */
-    NULL,                                       /* init main conf */
+    NULL,                                         /* create main conf */
+    NULL,                                         /* init main conf */
 
-    NULL,                                       /* create server conf */
-    NULL                                        /* merge server conf */
+    NULL,                                         /* create server conf */
+    NULL                                          /* merge server conf */
 };
 
 
 ngx_module_t  ngx_stream_extra_variables_module = {
     NGX_MODULE_V1,
-    &ngx_stream_extra_variables_module_ctx,       /* module context */
-    NULL,                                       /* module directives */
-    NGX_STREAM_MODULE,                            /* module type */
-    NULL,                                       /* init master */
-    NULL,                                       /* init module */
-    NULL,                                       /* init process */
-    NULL,                                       /* init thread */
-    NULL,                                       /* exit thread */
-    NULL,                                       /* exit process */
-    NULL,                                       /* exit master */
+    &ngx_stream_extra_variables_module_ctx,  /* module context */
+    NULL,                                    /* module directives */
+    NGX_STREAM_MODULE,                       /* module type */
+    NULL,                                    /* init master */
+    NULL,                                    /* init module */
+    NULL,                                    /* init process */
+    NULL,                                    /* init thread */
+    NULL,                                    /* exit thread */
+    NULL,                                    /* exit process */
+    NULL,                                    /* exit master */
     NGX_MODULE_V1_PADDING
 };
 
 
 static ngx_stream_variable_t  ngx_stream_extra_variables[] = {
+
     { ngx_string("dollar"), NULL,
       ngx_stream_extra_variable_dollar,
       0, 0, 0 },
@@ -153,7 +184,7 @@ static ngx_stream_variable_t  ngx_stream_extra_variables[] = {
 
 #endif
 
-#if (NGX_STREAM_UPSTREAM_TIMING)
+#if (NGX_STREAM_EXTRA_VARIABLES)
 
     { ngx_string("upstream_start_msec"), NULL,
       ngx_stream_extra_variable_upstream_multi_msec,
@@ -266,6 +297,33 @@ static ngx_stream_variable_t  ngx_stream_extra_variables[] = {
       NGX_STREAM_EXTRA_VARIABLE_UPSTREAM_BYTES_SENT,
       NGX_STREAM_VAR_NOCACHEABLE, 0 },
 
+#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
+    { ngx_string("upstream_ssl_server_name"), NULL,
+      ngx_stream_extra_variable_upstream_ssl,
+      NGX_STREAM_EXTRA_SSL_SERVER_NAME,
+      NGX_STREAM_VAR_NOCACHEABLE, 0 },
+
+    { ngx_string("upstream_ssl_session_reused"), NULL,
+      ngx_stream_extra_variable_upstream_ssl,
+      NGX_STREAM_EXTRA_SSL_SESSION_REUSED,
+      NGX_STREAM_VAR_NOCACHEABLE, 0 },
+
+    { ngx_string("upstream_ssl_protocol"), NULL,
+      ngx_stream_extra_variable_upstream_ssl,
+      NGX_STREAM_EXTRA_SSL_PROTOCOL,
+      NGX_STREAM_VAR_NOCACHEABLE, 0 },
+
+    { ngx_string("upstream_ssl_verify"), NULL,
+      ngx_stream_extra_variable_upstream_ssl,
+      NGX_STREAM_EXTRA_SSL_VERIFY,
+      NGX_STREAM_VAR_NOCACHEABLE, 0 },
+
+    { ngx_string("upstream_ssl_cipher"), NULL,
+      ngx_stream_extra_variable_upstream_ssl,
+      NGX_STREAM_EXTRA_SSL_CIPHER,
+      NGX_STREAM_VAR_NOCACHEABLE, 0 },
+#endif
+
     { ngx_null_string, NULL, NULL, 0, 0, 0 }
 };
 
@@ -287,6 +345,196 @@ ngx_stream_add_extra_variables(ngx_conf_t *cf)
 
     return NGX_OK;
 }
+
+
+#if (NGX_STREAM_EXTRA_VARIABLES && NGX_STREAM_SSL)
+
+static ngx_int_t
+ngx_stream_extra_variables_init(ngx_conf_t *cf)
+{
+    ngx_stream_upstream_ssl_release = ngx_stream_extra_variable_ssl_release;
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
+ngx_stream_extra_variable_upstream_ssl(ngx_stream_session_t *s,
+    ngx_stream_variable_value_t *v, uintptr_t data)
+{
+    ngx_stream_upstream_t             *u;
+    ngx_stream_extra_variables_ctx_t  *ctx;
+
+    u = s->upstream;
+    if (u == NULL) {
+        v->not_found = 1;
+        return NGX_OK;
+    }
+
+    if (u->peer.connection != NULL) {
+        return ngx_stream_extra_variable_upstream_ssl_value(s, v, data);
+    }
+
+    ctx = ngx_stream_get_module_ctx(s, ngx_stream_extra_variables_module);
+
+    if (ctx == NULL || s->upstream_states == NULL
+        || ctx->attempt != s->upstream_states->nelts)
+    {
+        v->not_found = 1;
+        return NGX_OK;
+    }
+
+    *v = ctx->values[data];
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
+ngx_stream_extra_variable_upstream_ssl_value(ngx_stream_session_t *s,
+    ngx_stream_variable_value_t *v, uintptr_t data)
+{
+    size_t             len;
+    u_char            *p;
+    ngx_int_t          result;
+    ngx_str_t          value;
+    const char        *reason;
+    ngx_connection_t  *c;
+
+    c = s->upstream->peer.connection;
+    if (c == NULL || c->ssl == NULL) {
+        v->not_found = 1;
+        return NGX_OK;
+    }
+
+    if (data != NGX_STREAM_EXTRA_SSL_SERVER_NAME
+        && !c->ssl->handshaked)
+    {
+        v->not_found = 1;
+        return NGX_OK;
+    }
+
+    ngx_str_null(&value);
+
+    switch (data) {
+
+    case NGX_STREAM_EXTRA_SSL_SERVER_NAME:
+        if (!s->upstream->ssl_server_name_set) {
+            v->not_found = 1;
+            return NGX_OK;
+        }
+
+        value = s->upstream->ssl_name;
+        result = NGX_OK;
+        break;
+
+    case NGX_STREAM_EXTRA_SSL_SESSION_REUSED:
+        result = ngx_ssl_get_session_reused(c, s->connection->pool, &value);
+        break;
+
+    case NGX_STREAM_EXTRA_SSL_PROTOCOL:
+        result = ngx_ssl_get_protocol(c, s->connection->pool, &value);
+        if (value.data) {
+            value.len = ngx_strlen(value.data);
+        }
+        break;
+
+    case NGX_STREAM_EXTRA_SSL_CIPHER:
+        result = ngx_ssl_get_cipher_name(c, s->connection->pool, &value);
+        if (value.data) {
+            value.len = ngx_strlen(value.data);
+        }
+        break;
+
+    default: /* NGX_STREAM_EXTRA_SSL_VERIFY */
+        result = NGX_OK;
+
+        if (s->upstream->ssl_verify_result
+            == NGX_STREAM_UPSTREAM_SSL_VERIFY_NONE)
+        {
+            ngx_str_set(&value, "NONE");
+            break;
+        }
+
+        if (s->upstream->ssl_verify_result
+            == NGX_STREAM_UPSTREAM_SSL_VERIFY_SUCCESS)
+        {
+            ngx_str_set(&value, "SUCCESS");
+            break;
+        }
+
+        reason = s->upstream->ssl_verify_result
+                      == NGX_STREAM_UPSTREAM_SSL_VERIFY_HOSTNAME_MISMATCH
+                 ? "hostname mismatch"
+                 : X509_verify_cert_error_string(
+                               SSL_get_verify_result(c->ssl->connection));
+        len = sizeof("FAILED:") - 1 + ngx_strlen(reason);
+        p = ngx_pnalloc(s->connection->pool, len);
+        if (p == NULL) {
+            return NGX_ERROR;
+        }
+
+        value.data = p;
+        value.len = ngx_sprintf(p, "FAILED:%s", reason) - p;
+        break;
+    }
+
+    if (result != NGX_OK) {
+        return NGX_ERROR;
+    }
+
+    if (value.len == 0) {
+        v->not_found = 1;
+        return NGX_OK;
+    }
+
+    v->len = value.len;
+    v->data = value.data;
+    v->valid = 1;
+    v->no_cacheable = 1;
+    v->not_found = 0;
+
+    return NGX_OK;
+}
+
+
+static void
+ngx_stream_extra_variable_ssl_release(ngx_stream_session_t *s)
+{
+    ngx_uint_t                         i;
+    ngx_stream_upstream_t             *u;
+    ngx_stream_variable_value_t       *v;
+    ngx_stream_extra_variables_ctx_t  *ctx;
+
+    u = s->upstream;
+
+    if (u->peer.connection == NULL || u->peer.connection->ssl == NULL) {
+        return;
+    }
+
+    ctx = ngx_stream_get_module_ctx(s, ngx_stream_extra_variables_module);
+    if (ctx == NULL) {
+        ctx = ngx_pcalloc(s->connection->pool, sizeof(*ctx));
+        if (ctx == NULL) {
+            return;
+        }
+
+        ngx_stream_set_ctx(s, ctx, ngx_stream_extra_variables_module);
+    }
+
+    ctx->attempt = s->upstream_states->nelts;
+
+    for (i = 0; i < NGX_STREAM_EXTRA_SSL_NVARIABLES; i++) {
+        v = &ctx->values[i];
+        ngx_memzero(v, sizeof(ngx_stream_variable_value_t));
+
+        if (ngx_stream_extra_variable_upstream_ssl_value(s, v, i) != NGX_OK) {
+            v->not_found = 1;
+        }
+    }
+}
+
+#endif
 
 
 static ngx_int_t
@@ -607,7 +855,7 @@ ngx_stream_extra_variable_upstream_status(ngx_stream_session_t *s,
 #endif
 
 
-#if (NGX_STREAM_UPSTREAM_TIMING)
+#if (NGX_STREAM_EXTRA_VARIABLES)
 
 static ngx_int_t
 ngx_stream_extra_variable_upstream_multi_msec(ngx_stream_session_t *s,

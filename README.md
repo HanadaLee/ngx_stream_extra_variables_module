@@ -2,7 +2,7 @@
 
 A collection of extra variables for NGINX stream module. Used to meet logging or other needs.
 
-Variables marked with * require additional core support. The bundled patch provides upstream timing; upstream status requires separate core support.
+Variables marked with * require additional core support. The bundled patch provides upstream timing and TLS variables; upstream status requires separate core support.
 
 ## Embedded Variables
 
@@ -84,6 +84,23 @@ Total number of bytes received from all upstream servers across all connection a
 ### \$upstream_total_bytes_sent
 Total number of bytes sent to all upstream servers across all connection attempts.
 
+### \$upstream_ssl_server_name *
+Server name sent in the latest upstream TLS connection's SNI extension. Empty if SNI was not sent.
+
+### \$upstream_ssl_session_reused *
+`r` if the latest upstream TLS handshake reused a session; `.` otherwise.
+
+### \$upstream_ssl_protocol *
+Protocol of the latest completed upstream TLS handshake.
+
+### \$upstream_ssl_verify *
+Result of native upstream certificate verification: `SUCCESS`, `FAILED:reason`, or `NONE` when `proxy_ssl_verify` is disabled. Includes certificate name verification.
+
+### \$upstream_ssl_cipher *
+Cipher of the latest completed upstream TLS handshake.
+
+The upstream TLS variables describe the current connection attempt, or its saved values after the connection closes. A later attempt replaces earlier values, including when the later attempt uses plaintext or fails. Variables other than the server name are empty before the TLS handshake completes.
+
 ## Variables related to time-spent measurement
 
 The following timestamp calculation logic can be used with `$msec`. The variables calculated using `$msec` have accurate values only when used in the access logs. Their values may not be accurate if used outside the log phase.
@@ -106,7 +123,7 @@ This Nginx module is licensed under [BSD 2-Clause License](LICENSE).
 
 Build with `--with-stream` and `--add-module`. Dynamic modules and a dynamic Stream subsystem are not supported.
 
-For upstream timing variables, apply the bundled patches to nginx 1.31.8 before building:
+For upstream timing and TLS variables, apply the bundled patches to nginx 1.31.8 before building:
 
 ```sh
 bash /path/to/ngx_stream_extra_variables_module/util/apply-nginx-patches.sh /path/to/nginx
