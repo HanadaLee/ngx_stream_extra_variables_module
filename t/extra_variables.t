@@ -22,7 +22,7 @@ select STDOUT; $| = 1;
 
 my $t = Test::Nginx->new()
 	->has(qw/stream stream_return ngx_stream_extra_variables_module/)
-	->plan(49);
+	->plan(53);
 
 my $timing = $ENV{TEST_NGINX_UPSTREAM_TIMING} // 1;
 my $status = $ENV{TEST_NGINX_UPSTREAM_STATUS} // 1;
@@ -130,7 +130,7 @@ like($m{connect_time}, qr/^\d+\.\d{3}$/, 'last connect duration');
 like($m{first_time}, qr/^\d+\.\d{3}$/, 'last first byte duration');
 like($m{session_time}, qr/^\d+\.\d{3}$/, 'last session duration');
 like($m{last_received}, qr/^\d+$/, 'last bytes received');
-like($m{last_sent}, qr/^\d+$/, 'last bytes sent');
+is($m{last_sent}, '0', 'no payload sent to upstream');
 is($m{total_received}, $m{last_received},
 	'total received bytes for one upstream');
 is($m{total_sent}, $m{last_sent}, 'total sent bytes for one upstream');
@@ -164,7 +164,10 @@ cmp_ok($r{total_sent}, '>=', $r{last_sent}, 'retry total sent bytes');
 my %d = fields($t->read_file('direct.log'));
 
 is($d{addr}, '-', 'no-upstream address is not found');
-is($d{tries}, '-', 'no-upstream attempt count is not found');
+is($d{tries}, '0', 'no upstream attempts');
+for my $field (qw/last_received last_sent total_received total_sent/) {
+	is($d{$field}, '-', "no upstream does not report zero for $field");
+}
 SKIP: {
 	skip 'requires extended upstream status', 1 unless $status;
 	is($d{status}, '-', 'no-upstream status is not found');

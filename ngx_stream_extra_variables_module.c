@@ -870,24 +870,33 @@ ngx_stream_extra_variable_upstream_tries(ngx_stream_session_t *s,
     u_char     *p;
     ngx_uint_t  tries;
 
+    tries = 0;
+
     if (s->upstream_states && s->upstream_states->nelts > 0) {
         tries = s->upstream_states->nelts;
 
     } else if (s->upstream && s->upstream->state) {
         tries = 1;
+    }
+
+    if (tries == 0) {
+        v->data = (u_char *) "0";
+        v->len = 1;
+
+    } else if (tries == 1) {
+        v->data = (u_char *) "1";
+        v->len = 1;
 
     } else {
-        v->not_found = 1;
-        return NGX_OK;
+        p = ngx_pnalloc(s->connection->pool, NGX_INT_T_LEN);
+        if (p == NULL) {
+            return NGX_ERROR;
+        }
+
+        v->data = p;
+        v->len = ngx_sprintf(p, "%ui", tries) - p;
     }
 
-    p = ngx_pnalloc(s->connection->pool, NGX_INT_T_LEN);
-    if (p == NULL) {
-        return NGX_ERROR;
-    }
-
-    v->data = p;
-    v->len = ngx_sprintf(p, "%ui", tries) - p;
     v->valid = 1;
     v->no_cacheable = 0;
     v->not_found = 0;
@@ -1189,9 +1198,15 @@ ngx_stream_extra_variable_upstream_single_time(ngx_stream_session_t *s,
         return NGX_OK;
     }
 
-    if (ms != -1) {
-        ms = ngx_max(ms, 0);
+    if (ms == -1) {
+        v->not_found = 1;
+        return NGX_OK;
+    }
 
+    if (ms <= 0) {
+        ngx_str_set(v, "0.000");
+
+    } else {
         p = ngx_pnalloc(s->connection->pool, NGX_TIME_T_LEN + 4);
         if (p == NULL) {
             return NGX_ERROR;
@@ -1200,10 +1215,6 @@ ngx_stream_extra_variable_upstream_single_time(ngx_stream_session_t *s,
         v->data = p;
         p = ngx_sprintf(p, "%T.%03M", (time_t) ms / 1000, ms % 1000);
         v->len = p - v->data;
-
-    } else {
-        v->not_found = 1;
-        return NGX_OK;
     }
 
     v->valid = 1;
@@ -1225,11 +1236,38 @@ ngx_stream_extra_variable_upstream_multi_length(ngx_stream_session_t *s,
 
 
 static ngx_int_t
+ngx_stream_extra_variable_upstream_length(ngx_stream_session_t *s,
+    ngx_stream_variable_value_t *v, off_t length)
+{
+    u_char  *p;
+
+    if (length == 0) {
+        ngx_str_set(v, "0");
+
+    } else {
+        p = ngx_pnalloc(s->connection->pool, NGX_OFF_T_LEN);
+        if (p == NULL) {
+            return NGX_ERROR;
+        }
+
+        v->data = p;
+        v->len = ngx_sprintf(p, "%O", length) - p;
+    }
+
+    v->valid = 1;
+    v->no_cacheable = 0;
+    v->not_found = 0;
+
+    return NGX_OK;
+}
+
+
+static ngx_int_t
 ngx_stream_extra_variable_upstream_single_length(ngx_stream_session_t *s,
     ngx_stream_variable_value_t *v, uintptr_t data)
 {
+    off_t                         length;
     ngx_stream_upstream_state_t  *state;
-    u_char                       *p;
 
     if (s->upstream && s->upstream->state) {
         state = s->upstream->state;
@@ -1244,34 +1282,14 @@ ngx_stream_extra_variable_upstream_single_length(ngx_stream_session_t *s,
         state = &state[s->upstream_states->nelts - 1];
     }
 
-    p = ngx_pnalloc(s->connection->pool, NGX_OFF_T_LEN);
-    if (p == NULL) {
-        return NGX_ERROR;
+    if (data == NGX_STREAM_EXTRA_VARIABLE_UPSTREAM_BYTES_RECEIVED) {
+        length = state->bytes_received;
+
+    } else {
+        length = state->bytes_sent;
     }
 
-    v->data = p;
-
-    switch (data) {
-
-    case NGX_STREAM_EXTRA_VARIABLE_UPSTREAM_BYTES_RECEIVED:
-        p = ngx_sprintf(p, "%O", state->bytes_received);
-        break;
-
-    case NGX_STREAM_EXTRA_VARIABLE_UPSTREAM_BYTES_SENT:
-        p = ngx_sprintf(p, "%O", state->bytes_sent);
-        break;
-
-    default:
-        v->not_found = 1;
-        return NGX_OK;
-    }
-
-    v->len = p - v->data;
-    v->valid = 1;
-    v->no_cacheable = 0;
-    v->not_found = 0;
-
-    return NGX_OK;
+    return ngx_stream_extra_variable_upstream_length(s, v, length);
 }
 
 
@@ -1279,49 +1297,37 @@ static ngx_int_t
 ngx_stream_extra_variable_upstream_total_length(ngx_stream_session_t *s,
     ngx_stream_variable_value_t *v, uintptr_t data)
 {
-    u_char                       *p;
-    ngx_uint_t                    i;
     off_t                         total;
+    ngx_uint_t                    i, n;
     ngx_stream_upstream_state_t  *state;
 
-    if (s->upstream_states && s->upstream_states->nelts > 0) {
+    if (s->upstream_states && s->upstream_states->nelts) {
         state = s->upstream_states->elts;
-        total = 0;
-
-        for (i = 0; i < s->upstream_states->nelts; i++) {
-            if (data == NGX_STREAM_EXTRA_VARIABLE_UPSTREAM_BYTES_RECEIVED) {
-                total += state[i].bytes_received;
-
-            } else {
-                total += state[i].bytes_sent;
-            }
-        }
+        n = s->upstream_states->nelts;
 
     } else if (s->upstream && s->upstream->state) {
         state = s->upstream->state;
-
-        if (data == NGX_STREAM_EXTRA_VARIABLE_UPSTREAM_BYTES_RECEIVED) {
-            total = state->bytes_received;
-
-        } else {
-            total = state->bytes_sent;
-        }
+        n = 1;
 
     } else {
         v->not_found = 1;
         return NGX_OK;
     }
 
-    p = ngx_pnalloc(s->connection->pool, NGX_OFF_T_LEN);
-    if (p == NULL) {
-        return NGX_ERROR;
+    if (data == NGX_STREAM_EXTRA_VARIABLE_UPSTREAM_BYTES_RECEIVED) {
+        total = state[0].bytes_received;
+
+        for (i = 1; i < n; i++) {
+            total += state[i].bytes_received;
+        }
+
+    } else {
+        total = state[0].bytes_sent;
+
+        for (i = 1; i < n; i++) {
+            total += state[i].bytes_sent;
+        }
     }
 
-    v->data = p;
-    v->len = ngx_sprintf(p, "%O", total) - p;
-    v->valid = 1;
-    v->no_cacheable = 0;
-    v->not_found = 0;
-
-    return NGX_OK;
+    return ngx_stream_extra_variable_upstream_length(s, v, total);
 }

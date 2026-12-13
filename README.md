@@ -40,7 +40,7 @@ Local IP address and port used for each upstream connection attempt, in the same
 Local IP address and port of the latest upstream attempt. Empty if no IP endpoint was assigned or the upstream uses a UNIX-domain socket.
 
 ### \$upstream_tries
-Number of upstream connection attempts.
+Number of upstream connection attempts. Returns `0` if no attempts were made.
 
 ### \$upstream_last_status *
 Keeps status code of the response obtained from the latest upstream server.
